@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Simulador de Miodesopsias con Cámara</title>
+  <style>
+    :root{
+      --ui-bg:#0e0f12; --ui-fg:#e7e9ee; --ui-muted:#9aa3b2; --ui-accent:#4ea1ff;
+      --panel-w: 380px; --ok:#29d398; --err:#ff6b6b; --warn:#ffcc66;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;background:#000;color:var(--ui-fg);font:500 14px/1.4 system-ui,Segoe UI,Roboto,Arial}
+    .app{display:grid;grid-template-columns:1fr var(--panel-w);grid-template-rows:1fr;gap:0;height:100%}
+    .stage{position:relative;background:#000;overflow:hidden}
+    video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+    canvas{position:absolute;inset:0;pointer-events:none}
+    .panel{background:var(--ui-bg);padding:16px 14px;border-left:1px solid #1a1d23;overflow:auto}
+    h1{margin:0 0 8px 0;font-size:18px}
+    details{border:1px solid #1f2430;border-radius:10px;margin:10px 0;padding:8px;background:#12141a}
+    details[open]{background:#0f131a}
+    summary{cursor:pointer;color:var(--ui-fg)}
+    .row{display:grid;grid-template-columns:1fr 60px;align-items:center;gap:8px;margin:8px 0}
+    .row input[type="range"]{width:100%}
+    .btns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+    button{background:#151a22;color:var(--ui-fg);border:1px solid #273042;border-radius:10px;padding:10px;cursor:pointer}
+    button:hover{border-color:#334259}
+    .badge{display:inline-block;padding:3px 8px;border:1px solid #2b3444;border-radius:999px;color:var(--ui-muted);font-size:12px}
+    .note{color:var(--ui-muted);font-size:12px}
+    .kv{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:center}
+    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .footer{margin-top:12px;font-size:12px;color:var(--ui-muted)}
+    .warn{color:var(--warn)}
+    .ok{color:var(--ok)}
+    .err{color:var(--err)}
+    .status{display:flex;align-items:center;gap:8px;margin:8px 0}
+    .dot{width:10px;height:10px;border-radius:999px;background:#666}
+    .dot.ok{background:var(--ok)}
+    .dot.err{background:var(--err)}
+    .overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.65);z-index:4;padding:20px;text-align:left}
+    .overlay.show{display:flex}
+    .card{max-width:720px;background:#0f131a;border:1px solid #263146;border-radius:12px;padding:16px}
+    .card h3{margin:0 0 8px 0}
+    .card ul{margin:8px 0 0 16px}
+    .small{font-size:12px;color:var(--ui-muted)}
+    select, .text{width:100%;background:#0f141c;color:var(--ui-fg);border:1px solid #273042;border-radius:8px;padding:8px}
+    .split{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .test li{margin:4px 0}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="stage" id="stage">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="fx"></canvas>
+      <div id="overlay" class="overlay">
+        <div class="card">
+          <h3 class="err">La cámara no está disponible</h3>
+          <div id="overlay-msg" class="note">Permiso denegado o contexto no seguro.</div>
+          <ul class="note" id="overlay-help">
+            <li>Conceda permiso cuando el navegador lo solicite.</li>
+            <li>Use <b>HTTPS</b> o <b>localhost</b>. HTTP bloquea la cámara.</li>
+            <li>iOS Safari: Ajustes → Safari → Cámara → Permitir.</li>
+            <li>Chrome: Icono de candado → Permisos → Cámara → Permitir.</li>
+          </ul>
+          <div class="btns">
+            <button id="retry">Reintentar</button>
+            <button id="closeOverlay">Cerrar</button>
+          </div>
+          <p class="small">La simulación sigue funcionando con fondo gris. La cámara es opcional.</p>
+        </div>
+      </div>
+    </div>
+    <aside class="panel">
+      <h1>Simulador de miodesopsias</h1>
+      <div class="badge">Fenómenos entópticos · docencia</div>
+
+      <div class="status"><span id="statusDot" class="dot"></span><span id="statusText">Cámara: desconectada</span></div>
+      <div class="split">
+        <button id="connect">Conectar cámara</button>
+        <button id="disconnect">Desconectar</button>
+      </div>
+      <div class="row kv" style="grid-template-columns:auto 1fr;">
+        <span>Dispositivo</span>
+        <select id="deviceSelect"></select>
+      </div>
+      <div class="btns">
+        <button id="toggle">Pausar</button>
+        <button id="blink">Parpadear</button>
+        <button id="shake">Sacudida</button>
+      </div>
+      <div class="row kv" style="grid-template-columns:auto 1fr;">
+        <span>Tipo de entopsia</span>
+        <select id="entopsia">
+          <option value="filament">Filamentos</option>
+          <option value="dot">Puntos</option>
+          <option value="aggregate">Agregados</option>
+          <option value="mix">Mixtos</option>
+        </select>
+      </div>
+
+      <div class="grid2">
+        <label class="row">Densidad <input id="density" type="range" min="2" max="200" step="1" value="28"></label>
+        <label class="row">Tamaño <input id="size" type="range" min="2" max="40" step="1" value="12"></label>
+        <label class="row">Opacidad <input id="alpha" type="range" min="0.05" max="0.6" step="0.01" value="0.22"></label>
+        <label class="row">Contraste sombra <input id="contrast" type="range" min="0" max="1" step="0.01" value="0.30"></label>
+        <label class="row">Gravedad (↓) <input id="gravity" type="range" min="-40" max="40" step="1" value="6"></label>
+        <label class="row">Viscosidad (arrastre) <input id="viscosity" type="range" min="0.2" max="5" step="0.05" value="2.2"></label>
+        <label class="row">Elasticidad (anclaje) <input id="elasticity" type="range" min="0.05" max="0.8" step="0.01" value="0.18"></label>
+        <label class="row">Retardo τ (s) <input id="tauLag" type="range" min="0.05" max="1.2" step="0.01" value="0.45"></label>
+        <label class="row">Aleatoriedad <input id="jitter" type="range" min="0" max="2" step="0.01" value="0.35"></label>
+        <label class="row">Vel. máx. (px/s) <input id="vmax" type="range" min="20" max="400" step="5" value="120"></label>
+        <label class="row">Profundidad media (z) <input id="zmean" type="range" min="0.6" max="1.8" step="0.01" value="1.0"></label>
+        <label class="row">Desenfoque <input id="blur" type="range" min="0" max="8" step="0.5" value="2.0"></label>
+      </div>
+
+      <details>
+        <summary>Opciones</summary>
+        <div class="row kv"><span>Invertir cámara</span><input id="flip" type="checkbox"></div>
+        <div class="row kv"><span>Fondo gris plano</span><input id="flat" type="checkbox"></div>
+        <div class="row kv"><span>Mostrar retícula</span><input id="grid" type="checkbox"></div>
+        <div class="row kv"><span>Persistencia al mover</span><input id="persistence" type="checkbox" checked></div>
+        <div class="row kv"><span>Reseteo flotadores</span><button id="reset">Reset</button></div>
+      </details>
+
+      <details open>
+        <summary>Modelo físico simplificado</summary>
+        <p class="note">
+          Cada floater es una partícula/filamento semitransparente que proyecta sombra suave sobre la retina. 
+          Dinámica en régimen de Stokes (Re≪1) con respuesta viscoelástica tipo Maxwell: velocidad ajustada por arrastre (viscosidad) y elasticidad de anclaje relativo. El retardo de inercia vítrea se modela con una constante de tiempo (τ) que filtra las sácadas. La gravedad produce deriva lenta vertical.
+        </p>
+      </details>
+
+      <details>
+        <summary>Solución de problemas cámara</summary>
+        <ul class="note">
+          <li><b>HTTPS/localhost</b> requerido. Si ve <span class="err">NotAllowedError</span>, sirva el archivo con un servidor local o use HTTPS.</li>
+          <li>Revise permisos del sitio en el icono de candado.</li>
+          <li>iOS: Ajustes → Safari → Cámara → Permitir.</li>
+          <li>Si falla un dispositivo, cambie en <b>Dispositivo</b> y reintente.</li>
+        </ul>
+      </details>
+
+      <details>
+        <summary>Pruebas automáticas</summary>
+        <div class="btns">
+          <button id="runTests">Ejecutar pruebas</button>
+          <button id="simulateNAE">Simular NotAllowedError</button>
+        </div>
+        <ul id="testResults" class="note test"></ul>
+      </details>
+
+      <p class="note">
+        Uso clínico sugerido: micromovimientos horizontales y verticales. Observe deriva lenta y estela tras sácadas.
+      </p>
+      <p class="footer">Privacidad: el video no se guarda ni sale del dispositivo.</p>
+    </aside>
+  </div>
+
+  <script>
+  (()=>{
+    // ---------- Utilidades UI ----------
+    const $ = id=>document.getElementById(id);
+    const video = $('video');
+    const canvas = $('fx');
+    const ctx = canvas.getContext('2d');
+    const overlay = $('overlay');
+    const overlayMsg = $('overlay-msg');
+    const statusDot = $('statusDot');
+    const statusText = $('statusText');
+    const deviceSelect = $('deviceSelect');
+
+    let running = true;
+    let currentStream = null;
+    let currentFacing = 'user';
+
+    const secureOK = window.isSecureContext || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+
+    function setStatus(ok, text){
+      statusDot.classList.remove('ok','err');
+      statusDot.classList.add(ok? 'ok' : 'err');
+      statusText.textContent = text;
+    }
+    function showOverlay(msg){ overlayMsg.textContent = msg; overlay.classList.add('show'); }
+    function hideOverlay(){ overlay.classList.remove('show'); }
+
+    // ---------- Layout ----------
+    const state = {
+      W: 0, H: 0, t: 0,
+      eyeVX: 0, eyeVY: 0,
+      eyeAX: 0, eyeAY: 0,
+      floaterTex: null,
+      textures: {},
+      particles: [],
+      snapK: 1,
+      snapUntil: 0,
+      trailUntil: 0,   // refuerzo temporal de estela
+    };
+    function resize(){
+      const rect = canvas.parentElement.getBoundingClientRect();
+      canvas.width = state.W = rect.width;
+      canvas.height = state.H = rect.height;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // ---------- Parámetros del simulador ----------
+    const params = {
+      density: +$('density').value,
+      size: +$('size').value,
+      alpha: +$('alpha').value,
+      contrast: +$('contrast').value,
+      gravity: +$('gravity').value,
+      viscosity: +$('viscosity').value,
+      elasticity: +$('elasticity').value,
+      tauLag: +$('tauLag').value,
+      jitter: +$('jitter').value,
+      vmax: +$('vmax').value,
+      zmean: +$('zmean').value,
+      blur: +$('blur').value,
+      flip: false,
+      flat: false,
+      grid: false,
+      persistence: $('persistence').checked,
+      entopsia: $('entopsia') ? $('entopsia').value : 'filament',
+    };
+
+    // ---------- Texturas ----------
+    function makeFloaterTexture(shape, r){
+      const s = Math.ceil(r*4)+16;
+      const off = document.createElement('canvas');
+      off.width = off.height = s;
+      const c = off.getContext('2d');
+      c.clearRect(0,0,s,s);
+      c.filter = `blur(${Math.max(0, params.blur)}px)`;
+      c.globalAlpha = 1;
+      c.fillStyle = '#000';
+      if(shape==='dot'){
+        c.beginPath(); c.arc(s/2, s/2, r*0.6, 0, Math.PI*2); c.fill();
+      } else if(shape==='aggregate'){
+        const n=3+Math.floor(Math.random()*3);
+        for(let i=0;i<n;i++){
+          const ang=Math.random()*Math.PI*2, rad=r*0.6*(0.6+Math.random()*0.8);
+          const cx=s/2+Math.cos(ang)*r*0.5, cy=s/2+Math.sin(ang)*r*0.5;
+          c.beginPath(); c.arc(cx, cy, rad*0.5, 0, Math.PI*2); c.fill();
+        }
+      } else { // filamento
+        c.beginPath(); const rx = r*0.9, ry = r*0.5; c.ellipse(s/2, s/2, rx, ry, Math.PI/6, 0, Math.PI*2); c.fill();
+        for(let k=0;k<2;k++){
+          c.beginPath(); const len = r*2.2; const a = (k?1:-1)*(0.6+Math.random()*0.6);
+          c.moveTo(s/2 - rx*0.2, s/2 + ry*0.1);
+          for(let t=0;t<8;t++){ const u=t/8; c.lineTo(s/2 - rx*0.2 + u*len, s/2 + Math.sin(u*3+a)*r*0.25); }
+          c.lineWidth = Math.max(1, r*0.15); c.strokeStyle = '#000'; c.stroke();
+        }
+      }
+      return off;
+    }
+    function regenTexture(){
+      state.textures.filament = makeFloaterTexture('filament', params.size);
+      state.textures.dot = makeFloaterTexture('dot', params.size);
+      state.textures.aggregate = makeFloaterTexture('aggregate', params.size);
+      state.floaterTex = state.textures[params.entopsia] || state.textures.filament;
+    }
+
+    // ---------- Partículas ----------
+    class Floater{
+      constructor(W,H){
+        this.x = Math.random()*W;
+        this.y = Math.random()*H;
+        this.x0 = this.x;
+        this.y0 = this.y;
+        this.z = Math.max(0.5, params.zmean + (Math.random()-0.5)*0.6);
+        this.vx = 0; this.vy = 0;
+        this.rot = Math.random()*Math.PI*2;
+        this.omega = (Math.random()-0.5)*0.01;
+        this.k = params.elasticity * (0.8 + Math.random()*0.4);
+        this.gamma = params.viscosity * (0.8 + Math.random()*0.4);
+        this.tau_v = Math.max(0.08, 0.4*this.gamma/(this.k+1e-6));
+        this.scale = (0.65 + Math.random()*0.7) * (1 + (this.z-1)*0.25);
+        this.kind = (params.entopsia==='mix') ? (Math.random()<0.5 ? 'filament' : (Math.random()<0.5 ? 'dot' : 'aggregate')) : params.entopsia;
+      }
+      step(dt, ax, ay){
+        Floater._tx = Floater._tx || 0; Floater._ty = Floater._ty || 0;
+        const lag = Math.min(1, dt/Math.max(0.01, params.tauLag));
+        const stimX = -ax * 140.0;
+        const stimY = -ay * 140.0;
+        Floater._tx += (stimX - Floater._tx)*lag;
+        Floater._ty += (stimY - Floater._ty)*lag;
+
+        const targetX = this.x0 + Floater._tx;
+        const targetY = this.y0 + Floater._ty;
+        const dx = (this.x - targetX);
+        const dy = (this.y - targetY);
+
+        const kLocal = this.k * (state.t < state.snapUntil ? state.snapK : 1);
+        const v_eq_x = -(kLocal/this.gamma)*dx + (Math.random()-0.5)*params.jitter;
+        const v_eq_y = -(kLocal/this.gamma)*dy + (Math.random()-0.5)*params.jitter + (params.gravity/Math.max(0.6,this.z));
+
+        const beta = Math.min(1, dt/this.tau_v);
+        this.vx += (v_eq_x - this.vx) * beta;
+        this.vy += (v_eq_y - this.vy) * beta;
+
+        const vmax = params.vmax / this.z;
+        const sp = Math.hypot(this.vx, this.vy);
+        if(sp>vmax){ const s=vmax/sp; this.vx*=s; this.vy*=s; }
+
+        this.x += this.vx * dt;
+        this.y += this.vy * dt;
+
+        if(this.x < -100){ const w=state.W+200; this.x += w; this.x0 += w; }
+        if(this.x > state.W+100){ const w=state.W+200; this.x -= w; this.x0 -= w; }
+        if(this.y < -100){ const h=state.H+200; this.y += h; this.y0 += h; }
+        if(this.y > state.H+100){ const h=state.H+200; this.y -= h; this.y0 -= h; }
+
+        this.rot += this.omega;
+      }
+      draw(ctx, tex){
+        const s = params.size*this.scale;
+        ctx.save();
+        ctx.globalAlpha = params.alpha;
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.rot);
+        const useTex = (params.entopsia==='mix') ? state.textures[this.kind] : tex;
+        ctx.drawImage(useTex, -tex.width/2, -tex.height/2, tex.width*(s/params.size), tex.height*(s/params.size));
+        ctx.restore();
+      }
+    }
+
+    function seedParticles(){
+      state.particles = Array.from({length: params.density}, ()=> new Floater(state.W, state.H));
+    }
+
+    // ---------- Entrada por puntero ----------
+    const ptr = {x:0,y:0, t:performance.now()};
+    function onPointer(e){
+      const r = canvas.getBoundingClientRect();
+      const x = (e.touches? e.touches[0].clientX : e.clientX) - r.left;
+      const y = (e.touches? e.touches[0].clientY : e.clientY) - r.top;
+      const now = performance.now();
+      const dt = Math.max(1, now - ptr.t);
+      const vx = (x - ptr.x)/dt;
+      const vy = (y - ptr.y)/dt;
+      const s = 0.8;
+      state.eyeAX = (1-s)*((vx - (state.eyeVX||0))*1000/dt) + s*(state.eyeAX||0);
+      state.eyeAY = (1-s)*((vy - (state.eyeVY||0))*1000/dt) + s*(state.eyeAY||0);
+      state.eyeVX = vx; state.eyeVY = vy;
+      ptr.x = x; ptr.y = y; ptr.t = now;
+    }
+    canvas.addEventListener('pointermove', onPointer, {passive:true});
+    canvas.addEventListener('touchmove', onPointer, {passive:true});
+
+    // ---------- Cámara ----------
+    async function enumerateCameras(){
+      if (!navigator.mediaDevices?.enumerateDevices) return;
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const videos = devices.filter(d=>d.kind==='videoinput');
+      deviceSelect.innerHTML = '';
+      videos.forEach((d,i)=>{
+        const opt = document.createElement('option');
+        opt.value = d.deviceId || '';
+        opt.textContent = d.label || `Cámara ${i+1}`;
+        deviceSelect.appendChild(opt);
+      });
+    }
+
+    async function connectCamera(){
+      if(!navigator.mediaDevices?.getUserMedia){
+        showOverlay('Este navegador no soporta getUserMedia.');
+        setStatus(false,'Cámara: no soportada');
+        return;
+      }
+      if(!secureOK){
+        showOverlay('La cámara requiere HTTPS o localhost. Sirva el archivo con un servidor local o use HTTPS.');
+        setStatus(false,'Cámara: contexto no seguro');
+        return;
+      }
+      try{
+        const devId = deviceSelect.value;
+        const constraints = {
+          video: devId? { deviceId: { exact: devId } } : { facingMode: { ideal: currentFacing }, width:{ideal:1280}, height:{ideal:720} },
+          audio: false
+        };
+        if(currentStream){ currentStream.getTracks().forEach(t=>t.stop()); currentStream=null; }
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        currentStream = stream;
+        video.srcObject = stream;
+        await video.play().catch(()=>{});
+        try{ localStorage.setItem('floater_cam_ok','1'); }catch{}
+        const settings = stream.getVideoTracks()[0].getSettings?.() || {};
+        const facing = settings.facingMode || (currentFacing);
+        if(!$('flip').checked){
+          video.style.transform = (facing==='user')? 'scaleX(-1)': 'scaleX(1)';
+        }
+        hideOverlay();
+        setStatus(true,'Cámara: conectada');
+        await enumerateCameras();
+      }catch(err){
+        handleGetUserMediaError(err);
+      }
+    }
+
+    function handleGetUserMediaError(err){
+      let msg = 'No se pudo acceder a la cámara.';
+      if(err && err.name){
+        if(err.name==='NotAllowedError' || err.name==='SecurityError'){
+          msg = 'Permiso denegado por el navegador o por la plataforma. Conceda acceso en los permisos del sitio. HTTP no funciona.';
+        } else if(err.name==='NotFoundError' || err.name==='DevicesNotFoundError'){
+          msg = 'No se encontró cámara. Conecte un dispositivo o seleccione otro.';
+        } else if(err.name==='OverconstrainedError'){
+          msg = 'Las restricciones solicitadas no se pueden cumplir. Pruebe otra cámara o resolución.';
+        } else if(err.name==='NotReadableError'){
+          msg = 'La cámara está siendo usada por otra aplicación.';
+        }
+      }
+      console.error(err);
+      showOverlay(msg);
+      setStatus(false,'Cámara: error');
+    }
+
+    $('retry').onclick = connectCamera;
+    $('closeOverlay').onclick = ()=> hideOverlay();
+
+    $('connect').onclick = connectCamera;
+    $('disconnect').onclick = ()=>{
+      if(currentStream){ currentStream.getTracks().forEach(t=>t.stop()); currentStream=null; }
+      setStatus(false,'Cámara: desconectada');
+    };
+    deviceSelect.onchange = connectCamera;
+
+    // Ajustes UI
+    ['density','size','alpha','contrast','gravity','viscosity','elasticity','tauLag','jitter','vmax','zmean','blur'].forEach(id=>{
+      $(id).addEventListener('input', ()=>{
+        params[id] = +$(id).value;
+        if(id==='size' || id==='blur') regenTexture();
+        if(id==='density') seedParticles();
+      });
+    });
+    $('flip').oninput = ()=>{ params.flip = $('flip').checked; video.style.transform = params.flip? 'scaleX(1)': 'scaleX(-1)'; };
+    $('flat').oninput = ()=>{ params.flat = $('flat').checked; };
+    $('grid').oninput = ()=>{ params.grid = $('grid').checked; };
+    $('persistence').oninput = ()=>{ params.persistence = $('persistence').checked; };
+
+    $('toggle').onclick = ()=>{ running = !running; $('toggle').textContent = running? 'Pausar':'Reanudar'; };
+
+    // Parpadeo: impulso + retorno muy rápido + estela breve
+    $('blink').onclick = ()=>{
+      state.snapK = 12;
+      state.snapUntil = state.t + 0.15;   // ~150 ms
+      state.trailUntil = state.t + 0.18;  // estela reforzada breve
+      const T = 180;
+      for(const p of state.particles){ p.vy -= T/Math.max(0.6,p.z); }
+    };
+
+    // Sacudida: desplazamiento agresivo + retorno rápido + estela breve
+    $('shake').onclick = ()=>{
+      const dx = (Math.random()<0.5?-1:1) * state.W*0.12;
+      const dy = (Math.random()<0.5?-1:1) * state.H*0.08;
+      Floater._tx = (Floater._tx||0) + dx;
+      Floater._ty = (Floater._ty||0) + dy;
+      state.snapK = 10;
+      state.snapUntil = state.t + 0.25;   // ~250 ms
+      state.trailUntil = state.t + 0.30;  // estela reforzada breve
+    };
+
+    $('reset').onclick = ()=> seedParticles();
+
+    // ---------- Render ----------
+    let last = performance.now();
+    function drawGrid(){
+      const s=40; ctx.save(); ctx.strokeStyle='rgba(255,255,255,0.06)'; ctx.lineWidth=1;
+      for(let x=0;x<state.W;x+=s){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,state.H); ctx.stroke(); }
+      for(let y=0;y<state.H;y+=s){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(state.W,y); ctx.stroke(); }
+      ctx.restore();
+    }
+    function loop(now){
+      const dt = Math.min(0.05, (now - last)/1000); last = now; state.t += dt;
+      if(params.flat){ ctx.fillStyle = '#7a7a7a'; ctx.fillRect(0,0,state.W,state.H); }
+      else { ctx.clearRect(0,0,state.W,state.H); ctx.fillStyle = `rgba(0,0,0,${0.15 + params.contrast*0.25})`; ctx.fillRect(0,0,state.W,state.H); }
+      if(params.grid) drawGrid();
+
+      if(running){
+        const ax = state.eyeAX, ay = state.eyeAY;
+        for(const p of state.particles){ p.step(dt, ax, ay); }
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        for(const p of state.particles){ p.draw(ctx, state.floaterTex); }
+        ctx.restore();
+
+        if(params.persistence){
+          // Arrastre visual rápido: durante trailUntil borramos menos para dejar estela visible
+          const erase = (state.trailUntil && state.t < state.trailUntil) ? 0.02 : 0.08;
+          ctx.save();
+          ctx.globalCompositeOperation = 'destination-out';
+          ctx.fillStyle = `rgba(0,0,0,${erase})`;
+          ctx.fillRect(0,0,state.W,state.H);
+          ctx.restore();
+        }
+      }
+      requestAnimationFrame(loop);
+    }
+
+    // ---------- Inicialización ----------
+    regenTexture();
+    seedParticles();
+    requestAnimationFrame(loop);
+
+    new ResizeObserver(resize).observe(document.getElementById('stage'));
+
+    if (navigator.mediaDevices?.enumerateDevices) enumerateCameras();
+
+    if(!secureOK){ setStatus(false,'Cámara: requiere HTTPS/localhost'); showOverlay('Esta página no está en un contexto seguro. Use HTTPS o un servidor local.'); }
+    else { setStatus(false,'Cámara: desconectada'); }
+
+    try{ if(localStorage.getItem('floater_cam_ok')==='1') connectCamera(); }catch{}
+
+    // ---------- Pruebas ----------
+    function addResult(el, ok, name, info=''){
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="${ok?'ok':'err'}">${ok?'✔':'✘'}</span> <b>${name}</b> ${info?'<span class="small">— '+info+'</span>':''}`;
+      el.appendChild(li);
+    }
+    async function runTests(){
+      const out = $('testResults'); out.innerHTML='';
+      addResult(out, !!secureOK, 'Contexto seguro', secureOK? 'OK':'No seguro');
+      try{ const c=document.createElement('canvas'); c.width=c.height=4; const g=c.getContext('2d'); g.fillStyle='#000'; g.fillRect(0,0,4,4); const d=g.getImageData(1,1,1,1).data; addResult(out, d[3]>0, 'Canvas básico'); }catch(e){ addResult(out,false,'Canvas básico',e.message); }
+      try{
+        const f=new Floater(800,600); const before=[f.x,f.y];
+        for(let i=0;i<60;i++){ f.step(1/60,0,0); }
+        const moved = Math.hypot(f.x-before[0], f.y-before[1]);
+        const ok = Number.isFinite(f.x)&&Number.isFinite(f.y)&& moved>0 && moved<200;
+        addResult(out, ok,'Dinámica floater (overdamped)', `desplazamiento=${moved.toFixed(1)}px`);
+      }catch(e){ addResult(out,false,'Dinámica floater (overdamped)',e.message); }
+      try{
+        const f=new Floater(800,600); const vmax= params.vmax; f.vx=10000; f.vy=10000; f.step(1/60,0,0);
+        const sp = Math.hypot(f.vx,f.vy); addResult(out, sp<=vmax+1,'Clampeo de velocidad', `sp=${sp.toFixed(1)} vmax=${vmax}`);
+      }catch(e){ addResult(out,false,'Clampeo de velocidad',e.message); }
+      try{ const hasEnum = !!(navigator.mediaDevices?.enumerateDevices); addResult(out, hasEnum,'Enumeración de dispositivos'); }catch(e){ addResult(out,false,'Enumeración de dispositivos',e.message); }
+      try{
+        const gPrev = params.gravity; params.gravity = 0;
+        const f=new Floater(800,600); const anchor=[f.x0,f.y0];
+        for(let i=0;i<300;i++){ f.step(1/60,0,0); }
+        const dist = Math.hypot(f.x-anchor[0], f.y-anchor[1]);
+        addResult(out, dist<150,'Equilibrio suspendido', `dist=${dist.toFixed(1)}px`);
+        params.gravity = gPrev;
+      }catch(e){ addResult(out,false,'Equilibrio suspendido',e.message); }
+      // T7: Handler de conectar registrado
+      try{ addResult(out, typeof $('connect').onclick === 'function','Handler conectar'); }catch(e){ addResult(out,false,'Handler conectar',e.message); }
+      // T8: Regeneración de texturas
+      try{ const t0 = state.floaterTex; regenTexture(); addResult(out, !!state.floaterTex && state.floaterTex!==t0,'Regeneración de texturas'); }catch(e){ addResult(out,false,'Regeneración de texturas',e.message); }
+    }
+    function runMoreTests(){
+      const out = $('testResults');
+      // T9: Handler de entopsia y cambio de textura
+      try{
+        const hasHandler = !!($('entopsia') && $('entopsia').onchange);
+        const prev = state.floaterTex; const prevMode = params.entopsia;
+        params.entopsia = 'dot'; regenTexture(); const dotTex = state.floaterTex;
+        params.entopsia = 'filament'; regenTexture(); const filTex = state.floaterTex;
+        addResult(out, hasHandler && dotTex && filTex && dotTex!==filTex, 'Entopsia cambia textura');
+        params.entopsia = prevMode; regenTexture();
+      }catch(e){ addResult(out,false,'Entopsia cambia textura', e.message); }
+      // T10: connectCamera es async
+      try{ addResult(out, connectCamera && connectCamera.constructor && connectCamera.constructor.name==='AsyncFunction', 'connectCamera es async'); }catch(e){ addResult(out,false,'connectCamera es async', e.message); }
+      // T11: Modo mixtos asigna tipos diferentes
+      try{ params.entopsia='mix'; regenTexture(); seedParticles(); const kinds=new Set(state.particles.map(p=>p.kind)); addResult(out, kinds.size>=2, 'Mixtos generan variedad'); }catch(e){ addResult(out,false,'Mixtos generan variedad', e.message); }
+    }
+    $('runTests').onclick = ()=>{ runTests(); runMoreTests(); };
+    $('simulateNAE').onclick = ()=> handleGetUserMediaError({name:'NotAllowedError', message:'simulada'});
+
+    // Listener para cambiar el tipo de entopsia
+    if ($('entopsia')){
+      $('entopsia').onchange = ()=>{ 
+        params.entopsia = $('entopsia').value; 
+        regenTexture(); 
+        seedParticles();
+      };
+    }
+
+  })();
+  </script>
+</body>
+</html>
